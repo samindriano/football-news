@@ -20,9 +20,9 @@ def show_main(request):
     filter_type = request.GET.get("filter", "all")
 
     if filter_type == "all":
-        news_list = News.objects.all()
+        news_list = News.objects.all().prefetch_related('likes')
     else:
-        news_list = News.objects.filter(user=request.user)
+        news_list = News.objects.filter(user=request.user).prefetch_related('likes')
 
     context = {
         'npm': '2406400524',
@@ -64,22 +64,26 @@ def show_xml(request):
     xml_data = serializers.serialize("xml", news_list)
     return HttpResponse(xml_data, content_type="application/xml")
     
+def _serialize_news(news, user=None):
+    user = user if user and user.is_authenticated else None
+    return {
+        'id': str(news.id),
+        'title': news.title,
+        'content': news.content,
+        'category': news.category,
+        'thumbnail': news.thumbnail,
+        'news_views': news.news_views,
+        'created_at': news.created_at.isoformat() if news.created_at else None,
+        'is_featured': news.is_featured,
+        'user_id': news.user_id,
+        'like_count': news.likes.count(),
+        'is_liked': news.is_liked_by(user) if user else False,
+    }
+
+
 def show_json(request):
-    news_list = News.objects.all()
-    data = [
-        {
-            'id': str(news.id),
-            'title': news.title,
-            'content': news.content,
-            'category': news.category,
-            'thumbnail': news.thumbnail,
-            'news_views': news.news_views,
-            'created_at': news.created_at.isoformat() if news.created_at else None,
-            'is_featured': news.is_featured,
-            'user_id': news.user_id,
-        }
-        for news in news_list
-    ]
+    news_list = News.objects.all().prefetch_related('likes')
+    data = [_serialize_news(news, request.user) for news in news_list]
 
     return JsonResponse(data, safe=False)
 
@@ -93,19 +97,9 @@ def show_xml_by_id(request, news_id):
 
 def show_json_by_id(request, news_id):
     try:
-        news = News.objects.select_related('user').get(pk=news_id)
-        data = {
-            'id': str(news.id),
-            'title': news.title,
-            'content': news.content,
-            'category': news.category,
-            'thumbnail': news.thumbnail,
-            'news_views': news.news_views,
-            'created_at': news.created_at.isoformat() if news.created_at else None,
-            'is_featured': news.is_featured,
-            'user_id': news.user_id,
-            'user_username': news.user.username if news.user_id else None,
-        }
+        news = News.objects.select_related('user').prefetch_related('likes').get(pk=news_id)
+        data = _serialize_news(news, request.user)
+        data['user_username'] = news.user.username if news.user_id else None
         return JsonResponse(data)
     except News.DoesNotExist:
         return JsonResponse({'detail': 'Not found'}, status=404)
@@ -161,6 +155,14 @@ def delete_news(request, id):
     news = get_object_or_404(News, pk=id)
     news.delete()
     return HttpResponseRedirect(reverse('main:show_main'))
+
+
+@login_required(login_url='/login')
+@require_POST
+def toggle_like(request, id):
+    news = get_object_or_404(News, pk=id)
+    liked = news.toggle_like(request.user)
+    return JsonResponse({'liked': liked, 'like_count': news.likes.count()})
 
 @csrf_exempt
 @require_POST

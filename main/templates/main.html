@@ -15,7 +15,7 @@
       <p class="text-gray-600">Stay updated with the latest football stories and analysis</p>
     </div>
     <!-- Button to open modal -->
-    <button onclick="showModal()" class="inline-flex items-center px-4 py-2 bg-white text-green-600 font-semibold outline outline-2 outline-green-600 outline-offset-[-2px] rounded-md hover:bg-green-600 hover:text-white transition-colors mb-4">
+    <button onclick="showModal()" class="inline-flex items-center px-4 py-2 bg-white text-green-500 font-semibold outline outline-2 outline-green-400 outline-offset-[-2px] rounded-md hover:bg-green-500 hover:text-white transition-colors mb-4">
       Create News by AJAX
     </button>
     
@@ -23,10 +23,10 @@
     <!-- Filter Section -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-8 bg-white rounded-lg border border-gray-200 p-4">
       <div class="flex space-x-3 mb-4 sm:mb-0">
-        <a id="filter-all" class="bg-green-600 text-white px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-700">
+        <a id="filter-all" class="bg-green-400 text-white px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-500">
           All News
         </a>
-        <a id="filter-my" class="bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-600 hover:text-white">
+        <a id="filter-my" class="bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-500 hover:text-white">
           My News
         </a>
       </div>
@@ -37,7 +37,7 @@
 
     <!-- Loading State -->
     <div id="loading" class="bg-white rounded-lg border border-gray-200 p-12 text-center hidden">
-      <svg class="animate-spin h-8 w-8 text-green-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+      <svg class="animate-spin h-8 w-8 text-green-500 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
       </svg>
@@ -57,7 +57,7 @@
       </div>
       <h3 class="text-lg font-medium text-gray-900 mb-2">No news found</h3>
       <p class="text-gray-500 mb-6">Be the first to share football news with the community.</p>
-      <a href="{% url 'main:create_news' %}" class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors">
+      <a href="{% url 'main:create_news' %}" class="inline-flex items-center px-4 py-2 bg-green-400 text-white rounded-md hover:bg-green-500 transition-colors">
         Create News
       </a>
     </div>
@@ -68,6 +68,8 @@
 // Configuration
 const NEWS_API_ENDPOINT = "{% url 'main:show_json' %}";
 const CURRENT_USER_ID = "{{ user.id|default_if_none:'' }}";
+const TOGGLE_LIKE_URL_TEMPLATE = "{% url 'main:toggle_like' '00000000-0000-0000-0000-000000000000' %}";
+const LOGIN_URL = "{% url 'main:login' %}";
 
 // DOM Elements
 const loadingSpinner = document.getElementById('loading');
@@ -86,11 +88,11 @@ function updateFilterButtonsAppearance() {
   if (!showAllNewsButton || !showMyNewsButton) return;
   
   if (activeFilter === 'all') {
-    showAllNewsButton.className = 'bg-green-600 text-white px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-700';
-    showMyNewsButton.className = 'bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-600 hover:text-white';
+    showAllNewsButton.className = 'bg-green-400 text-white px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-500';
+    showMyNewsButton.className = 'bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-500 hover:text-white';
   } else {
-    showMyNewsButton.className = 'bg-green-600 text-white px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-700';
-    showAllNewsButton.className = 'bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-600 hover:text-white';
+    showMyNewsButton.className = 'bg-green-400 text-white px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-500';
+    showAllNewsButton.className = 'bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-md font-medium transition-colors hover:bg-green-500 hover:text-white';
   }
 }
 
@@ -120,6 +122,81 @@ function getReadableCategoryName(categoryCode) {
   return categoryMapping[categoryCode] || categoryCode;
 }
 
+// Utility helpers
+function getCsrfToken() {
+  const match = document.cookie.match(/csrftoken=([^;]+)/);
+  return match ? match[1] : '';
+}
+
+function getToggleLikeUrl(newsId) {
+  return TOGGLE_LIKE_URL_TEMPLATE.replace('00000000-0000-0000-0000-000000000000', newsId);
+}
+
+function updateLikeButtonVisuals(button, likeCount, isLiked) {
+  if (!button) return;
+  const icon = button.querySelector('svg');
+  const countElement = button.querySelector('.like-count');
+
+  button.dataset.liked = isLiked ? 'true' : 'false';
+  button.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+
+  if (countElement) {
+    countElement.textContent = likeCount;
+  }
+
+  if (icon) {
+    icon.setAttribute('fill', isLiked ? 'currentColor' : 'none');
+  }
+}
+
+async function toggleLike(button) {
+  const newsId = button?.dataset?.newsId;
+  if (!newsId) return;
+
+  button.disabled = true;
+  try {
+    const response = await fetch(getToggleLikeUrl(newsId), {
+      method: 'POST',
+      headers: {
+        'X-CSRFToken': getCsrfToken(),
+        'Accept': 'application/json',
+      },
+      credentials: 'same-origin',
+    });
+
+    if (!response.ok) {
+      throw new Error('Failed to toggle like');
+    }
+
+    const data = await response.json();
+    updateLikeButtonVisuals(button, data.like_count, data.liked);
+
+    const index = allNewsData.findIndex((news) => String(news.id) === String(newsId));
+    if (index !== -1) {
+      allNewsData[index].like_count = data.like_count;
+      allNewsData[index].is_liked = data.liked;
+    }
+  } catch (error) {
+    console.error('Unable to toggle like:', error);
+    showToast('Failed to update like', 'Please try again in a moment.', 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function attachLikeHandler(button) {
+  if (!button) return;
+
+  button.addEventListener('click', async (event) => {
+    event.preventDefault();
+    if (!CURRENT_USER_ID) {
+      window.location.href = LOGIN_URL;
+      return;
+    }
+    await toggleLike(button);
+  });
+}
+
 // Create news card element
 function buildNewsCardElement(item) {
     const article = document.createElement('article');
@@ -133,14 +210,17 @@ function buildNewsCardElement(item) {
     const content = DOMPurify.sanitize(item.content);
     const category = DOMPurify.sanitize(item.category);
     const thumbnail = DOMPurify.sanitize(item.thumbnail);
-    const createdAt = DOMPurify.sanitize(new Date(item.created_at).toLocaleDateString('en-US', { 
-        year: 'numeric', 
-        month: 'short', 
-        day: 'numeric' 
+    const createdAt = DOMPurify.sanitize(new Date(item.created_at).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
     }));
     const newsViews = DOMPurify.sanitize(item.news_views);
     const isFeatured = item.is_featured;
     const isHot = newsViews > 20;
+    const likeCount = Number(item.like_count || 0);
+    const isLiked = Boolean(item.is_liked);
+    const sanitizedId = DOMPurify.sanitize(item.id);
 
     const thumbnailHtml = DOMPurify.sanitize(
         item.thumbnail ? `<img src='${thumbnail}' alt='${title}' class='w-full h-full object-cover'>` : `<div class='w-full h-full bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center'></div>`
@@ -148,6 +228,14 @@ function buildNewsCardElement(item) {
     const categoryLabel = DOMPurify.sanitize(getReadableCategoryName(category));
     const featuredLabel = isFeatured ? DOMPurify.sanitize(`<span class='inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-yellow-100 text-yellow-800'>Featured</span>`) : '';
     const hotLabel = isHot ? DOMPurify.sanitize(`<span class='inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-800'>Hot</span>`) : '';
+    const likeButtonHtml = `
+      <button type="button" class="like-button inline-flex items-center space-x-1 text-green-500 hover:text-green-600 transition-colors" data-news-id="${sanitizedId}" data-liked="${isLiked}">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="${isLiked ? 'currentColor' : 'none'}" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733C11.285 4.876 9.623 3.75 7.688 3.75 5.099 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" />
+        </svg>
+        <span class="like-count">${likeCount}</span>
+      </button>
+    `;
 
     const editDeleteHtml = CURRENT_USER_ID && Number(CURRENT_USER_ID) === Number(item.user_id)
         ? `<div class='flex space-x-2'>
@@ -160,7 +248,7 @@ function buildNewsCardElement(item) {
         <div class="aspect-[16/9] relative overflow-hidden">
           ${thumbnailHtml}
           <div class="absolute top-3 left-3">
-            <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-green-600 text-white">${categoryLabel}</span>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-green-400 text-white">${categoryLabel}</span>
           </div>
           <div class="absolute top-3 right-3 flex space-x-2">
             ${featuredLabel}
@@ -168,23 +256,29 @@ function buildNewsCardElement(item) {
           </div>
         </div>
         <div class="p-5 flex flex-col flex-1">
-          <div class="flex items-center text-sm text-gray-500 mb-3">
-            <time>${createdAt}</time>
-            <span class="mx-2">•</span>
-            <span>${newsViews} views</span>
+          <div class="flex items-center justify-between text-sm text-gray-500 mb-3">
+            <div class="flex items-center">
+              <time>${createdAt}</time>
+              <span class="mx-2">•</span>
+              <span>${newsViews} views</span>
+            </div>
+            ${likeButtonHtml}
           </div>
           <h3 class="text-lg font-semibold text-gray-900 mb-3 line-clamp-2 leading-tight">
-            <a href="${linkDetail}" class="hover:text-green-600 transition-colors">${title}</a>
+            <a href="${linkDetail}" class="hover:text-green-500 transition-colors">${title}</a>
           </h3>
           <p class="text-gray-600 text-sm leading-relaxed line-clamp-3 mb-4">${content}</p>
           <div class="pt-4 border-t border-gray-100 flex items-center justify-between">
-            <a href="${linkDetail}" class="text-green-600 hover:text-green-700 font-medium text-sm transition-colors">Read more</a>
+            <a href="${linkDetail}" class="text-green-500 hover:text-green-600 font-medium text-sm transition-colors">Read more</a>
             ${editDeleteHtml}
           </div>
         </div>
     `;
-    
+
     article.innerHTML = cardHtml;
+    const likeButton = article.querySelector('.like-button');
+    updateLikeButtonVisuals(likeButton, likeCount, isLiked);
+    attachLikeHandler(likeButton);
     return article;
 }
 
